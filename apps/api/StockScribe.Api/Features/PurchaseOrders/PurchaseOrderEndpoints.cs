@@ -190,7 +190,7 @@ public static class PurchaseOrderEndpoints
             po.VatAmount,
             po.Total,
             po.SubmittedAt,
-            po.Lines.Select(l => new PoLineResponse(l.Id, l.Product.Name, l.UnitName, l.QtyOrdered, l.UnitPrice, l.LineTotal)).ToList(),
+            po.Lines.OrderBy(l => l.LineNo).Select(l => new PoLineResponse(l.Id, l.Product.Name, l.UnitName, l.QtyOrdered, l.UnitPrice, l.LineTotal)).ToList(),
             new ApprovalResponse(check.RequiredRole.ToString(), check.Limit, check.Remaining, check.CanApprove, check.Message));
     }
 }

@@ -8,6 +8,7 @@ using Serilog;
 using Serilog.Formatting.Compact;
 using StockScribe.Api.Features.Auth;
 using StockScribe.Api.Features.PurchaseOrders;
+using StockScribe.Api.Features.Receiving;
 using StockScribe.Api.Infrastructure.Mongo;
 using StockScribe.Api.Infrastructure.Persistence;
 
@@ -45,6 +46,7 @@ try
         sp.GetRequiredService<IMongoClient>()
           .GetDatabase(sp.GetRequiredService<IOptions<MongoOptions>>().Value.Database));
     builder.Services.AddSingleton<AuditLog>();
+    builder.Services.AddScoped<GoodsReceiptService>();
 
     // ---- Health checks (no third-party HealthChecks packages) ----
     builder.Services.AddHealthChecks()
@@ -111,6 +113,7 @@ try
     var api = app.MapGroup("/api/v1").RequireAuthorization();
     api.MapMeEndpoint();
     api.MapPurchaseOrderEndpoints();
+    api.MapReceivingEndpoints();
 
     app.Run();
 }

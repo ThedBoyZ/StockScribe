@@ -1,6 +1,18 @@
 <script setup lang="ts">
-// W02-A right column: outstanding deliveries (US-001, Slice 3) and branch waste index (Slice 6).
-// Sample data from docs/sa/seed-data.md until those slices ship.
+// W02-A right column. Outstanding deliveries are real (US-001, Slice 3) for branch managers;
+// the waste index is design sample data until Slice 6.
+interface ReceivablePo { id: string; number: string; status: string; supplier: string; autoCancelAt: string | null; qtyOutstanding: number; unitSummary: string; hasReceived: boolean }
+
+const auth = useAuthStore()
+const branch = computed(() => auth.me?.branch ?? null)
+const { data: pos } = useFetch<ReceivablePo[]>(() => `/api/v1/branches/${branch.value?.id}/receivable-pos`, {
+  server: false,
+  immediate: auth.me?.role === 'BranchManager' && !!branch.value,
+  default: () => [],
+})
+// Most urgent first: closest to the 7-day auto-cancel.
+const urgent = computed(() => [...pos.value].sort((a, b) => (a.autoCancelAt ?? '').localeCompare(b.autoCancelAt ?? '')).slice(0, 3))
+const now = new Date()
 </script>
 
 <template>
@@ -9,36 +21,37 @@
     <section class="rounded-lg bg-surface p-5 shadow-sm" aria-labelledby="outstanding-heading">
       <div class="flex items-center justify-between gap-2">
         <h2 id="outstanding-heading" class="flex items-center gap-2 text-title-md text-ink"><AppIcon name="local_shipping" class="text-primary" /> ติดตามของค้างส่ง</h2>
-        <PreviewBadge :slice="3" />
+        <NuxtLink v-if="branch && auth.me?.role === 'BranchManager'" to="/receiving" class="text-label-md text-primary hover:underline">ทั้งหมด {{ pos.length }}</NuxtLink>
+        <span v-else class="text-label-sm text-muted">ดูได้ในโหมดสาขา</span>
       </div>
 
       <p class="mt-4 flex gap-2 rounded bg-canvas p-3 text-body-sm text-muted">
         <AppIcon name="info" :size="18" class="text-primary" />
-        <span>ยอดค้างส่งจะถูกระบบ <strong class="text-ink">ยกเลิกอัตโนมัติเมื่อครบ 7 วัน</strong> ตามระเบียบจัดซื้อและคำนวณคืนงบสาขา</span>
+        <span>ยอดค้างส่งจะถูกระบบ <strong class="text-ink">ยกเลิกอัตโนมัติเมื่อครบ 7 วัน</strong> นับจากวันที่ส่ง PO</span>
       </p>
 
-      <article class="mt-4 border-l-4 border-warning bg-warning-bg/40 p-4">
-        <p class="font-mono text-label-md text-ink">PO-2026-0808</p>
-        <p class="text-title-md text-ink">บจก. สยามฟาร์มเฟรช</p>
-        <p class="text-body-sm text-muted">ค้าง: นมสด UHT รสจืด 1 ลิตร (4 ลัง)</p>
+      <p v-if="urgent.length === 0" class="mt-4 text-body-sm text-muted">ไม่มี PO ค้างรับของ</p>
+
+      <NuxtLink
+        v-for="(po, i) in urgent"
+        :key="po.id"
+        :to="`/receiving/${po.id}`"
+        class="mt-4 block p-4 transition-colors hover:bg-row-hover"
+        :class="i === 0 ? 'border-l-4 border-warning bg-warning-bg/40' : 'rounded bg-canvas/70'"
+      >
+        <div class="flex items-start justify-between gap-2">
+          <p class="font-mono text-label-md text-ink">{{ po.number }}</p>
+          <span class="rounded-full px-2 py-0.5 text-label-sm" :class="po.hasReceived ? 'bg-warning-bg text-warning' : 'bg-neutral-bg text-neutral'">
+            {{ po.hasReceived ? 'รับบางส่วน' : 'ส่งแล้ว' }}
+          </span>
+        </div>
+        <p class="text-title-md text-ink">{{ po.supplier }}</p>
+        <p class="text-body-sm text-muted">ค้าง {{ po.qtyOutstanding }} {{ po.unitSummary }}</p>
         <div class="mt-3 flex items-center justify-between gap-2 rounded bg-surface p-3">
           <span class="flex items-center gap-1.5 text-body-sm text-muted"><span class="size-2 rounded-full bg-warning" /> เหลือเวลาก่อนตัดสิทธิ์</span>
-          <span class="font-display text-headline-sm text-warning tabular">20 ชม. 14 นาที</span>
+          <span class="font-display text-title-md text-warning tabular">{{ timeLeft(po.autoCancelAt, now) ?? 'เกินกำหนด' }}</span>
         </div>
-        <div class="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" disabled class="inline-flex min-h-11 items-center justify-center gap-1 rounded-full bg-surface px-3 text-label-md text-ink shadow-sm"><AppIcon name="call" :size="16" /> โทรเร่งผู้ขาย</button>
-          <button type="button" disabled class="inline-flex min-h-11 items-center justify-center gap-1 rounded-full bg-primary px-3 text-label-md text-surface opacity-80"><AppIcon name="inventory" :size="16" /> ตรวจรับสินค้า</button>
-        </div>
-      </article>
-
-      <article class="mt-4 rounded bg-canvas/70 p-4">
-        <div class="flex items-start justify-between gap-2">
-          <p class="font-mono text-label-md text-ink">PO-2026-0815</p>
-          <span class="rounded-full bg-lilac-tint px-2 py-0.5 text-label-sm text-primary tabular">เหลือ 2 วัน 14 ชม.</span>
-        </div>
-        <p class="text-title-md text-ink">บจก. ธารทิพย์ เบฟเวอเรจ</p>
-        <p class="text-body-sm text-muted">ค้าง: น้ำดื่ม 600 มล. (7 แพ็ค)</p>
-      </article>
+      </NuxtLink>
     </section>
 
     <!-- Waste index -->
@@ -66,13 +79,13 @@
     </section>
 
     <!-- Receiving shortcut -->
-    <div class="flex items-center gap-3 rounded-lg bg-surface p-4 shadow-sm">
+    <NuxtLink v-if="branch && auth.me?.role === 'BranchManager'" to="/receiving" class="flex items-center gap-3 rounded-lg bg-surface p-4 shadow-sm hover:bg-row-hover">
       <span class="flex size-10 items-center justify-center rounded-full bg-lilac-tint text-primary"><AppIcon name="inventory" /></span>
       <div class="flex-1">
-        <p class="text-title-md text-ink">ตรวจรับสินค้าผักผลไม้เข้า</p>
-        <p class="text-body-sm text-muted">รอบบ่ายรอเทียบยอดอีก 2 PO</p>
+        <p class="text-title-md text-ink">ตรวจรับสินค้าเข้า{{ branch.name }}</p>
+        <p class="text-body-sm text-muted">รอตรวจรับ {{ pos.length }} PO</p>
       </div>
-      <PreviewBadge :slice="3" />
-    </div>
+      <AppIcon name="chevron_right" class="text-muted" />
+    </NuxtLink>
   </div>
 </template>

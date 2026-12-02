@@ -22,6 +22,9 @@ namespace StockScribe.Api.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("grn_number_seq")
+                .StartsAt(300L);
+
             modelBuilder.Entity("StockScribe.Api.Domain.Branch", b =>
                 {
                     b.Property<Guid>("Id")
@@ -50,11 +53,142 @@ namespace StockScribe.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("branches", (string)null);
                 });
 
+            modelBuilder.Entity("StockScribe.Api.Domain.GoodsReceipt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("number");
+
+                    b.Property<Guid>("PurchaseOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("po_id");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<Guid>("ReceivedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("received_by_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_goods_receipts");
+
+                    b.HasIndex("BranchId")
+                        .HasDatabaseName("ix_goods_receipts_branch_id");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_goods_receipts_idempotency_key");
+
+                    b.HasIndex("Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_goods_receipts_number");
+
+                    b.HasIndex("PurchaseOrderId")
+                        .HasDatabaseName("ix_goods_receipts_purchase_order_id");
+
+                    b.HasIndex("ReceivedById")
+                        .HasDatabaseName("ix_goods_receipts_received_by_id");
+
+                    b.ToTable("goods_receipts", (string)null);
+                });
+
+            modelBuilder.Entity("StockScribe.Api.Domain.GoodsReceiptLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AllocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("po_allocation_id");
+
+                    b.Property<int>("BaseQty")
+                        .HasColumnType("integer")
+                        .HasColumnName("base_qty");
+
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("expiry_date");
+
+                    b.Property<Guid>("GoodsReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("gr_id");
+
+                    b.Property<string>("LotNo")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("lot_no");
+
+                    b.Property<int>("Qty")
+                        .HasColumnType("integer")
+                        .HasColumnName("qty");
+
+                    b.Property<Guid>("StockLotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stock_lot_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_gr_lines");
+
+                    b.HasIndex("AllocationId")
+                        .HasDatabaseName("ix_gr_lines_allocation_id");
+
+                    b.HasIndex("GoodsReceiptId")
+                        .HasDatabaseName("ix_gr_lines_goods_receipt_id");
+
+                    b.HasIndex("StockLotId")
+                        .HasDatabaseName("ix_gr_lines_stock_lot_id");
+
+                    b.ToTable("gr_lines", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_gr_lines_qty_positive", "qty > 0");
+                        });
+                });
+
             modelBuilder.Entity("StockScribe.Api.Domain.Product", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("BaseUnit")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("")
+                        .HasColumnName("base_unit");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("")
+                        .HasColumnName("category");
+
+                    b.Property<bool>("HasExpiry")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_expiry");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -96,6 +230,10 @@ namespace StockScribe.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("approved_by_id");
 
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
                     b.Property<string>("Number")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -111,6 +249,10 @@ namespace StockScribe.Api.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("required_approver_role");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -174,11 +316,59 @@ namespace StockScribe.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("purchase_orders", (string)null);
                 });
 
+            modelBuilder.Entity("StockScribe.Api.Domain.PurchaseOrderAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("PoLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("po_line_id");
+
+                    b.Property<int>("QtyCancelled")
+                        .HasColumnType("integer")
+                        .HasColumnName("qty_cancelled");
+
+                    b.Property<int>("QtyOrdered")
+                        .HasColumnType("integer")
+                        .HasColumnName("qty_ordered");
+
+                    b.Property<int>("QtyReceived")
+                        .HasColumnType("integer")
+                        .HasColumnName("qty_received");
+
+                    b.HasKey("Id")
+                        .HasName("pk_po_allocations");
+
+                    b.HasIndex("BranchId")
+                        .HasDatabaseName("ix_po_allocations_branch_id");
+
+                    b.HasIndex("PoLineId", "BranchId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_po_allocations_po_line_id_branch_id");
+
+                    b.ToTable("po_allocations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_po_allocations_not_over_received", "qty_received + qty_cancelled <= qty_ordered");
+
+                            t.HasCheckConstraint("ck_po_allocations_qty_ordered_positive", "qty_ordered > 0");
+                        });
+                });
+
             modelBuilder.Entity("StockScribe.Api.Domain.PurchaseOrderLine", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
 
                     b.Property<decimal>("LineTotal")
                         .HasPrecision(12, 2)
@@ -196,6 +386,12 @@ namespace StockScribe.Api.Infrastructure.Persistence.Migrations
                     b.Property<int>("QtyOrdered")
                         .HasColumnType("integer")
                         .HasColumnName("qty_ordered");
+
+                    b.Property<int>("UnitFactor")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("unit_factor");
 
                     b.Property<string>("UnitName")
                         .IsRequired()
@@ -221,6 +417,126 @@ namespace StockScribe.Api.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_po_lines_qty_positive", "qty_ordered > 0");
                         });
+                });
+
+            modelBuilder.Entity("StockScribe.Api.Domain.StockLot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("expiry_date");
+
+                    b.Property<string>("LotNo")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("lot_no");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<int>("QtyOnHand")
+                        .HasColumnType("integer")
+                        .HasColumnName("qty_on_hand");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<decimal>("UnitCost")
+                        .HasPrecision(12, 4)
+                        .HasColumnType("numeric(12,4)")
+                        .HasColumnName("unit_cost");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stock_lots");
+
+                    b.HasIndex("ProductId")
+                        .HasDatabaseName("ix_stock_lots_product_id");
+
+                    b.HasIndex("BranchId", "ExpiryDate")
+                        .HasDatabaseName("ix_stock_lots_branch_id_expiry_date")
+                        .HasFilter("qty_on_hand > 0");
+
+                    b.HasIndex("BranchId", "ProductId", "LotNo", "ExpiryDate")
+                        .IsUnique()
+                        .HasDatabaseName("ix_stock_lots_branch_id_product_id_lot_no_expiry_date");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("BranchId", "ProductId", "LotNo", "ExpiryDate"), false);
+
+                    b.ToTable("stock_lots", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_lots_qty_not_negative", "qty_on_hand >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("StockScribe.Api.Domain.StockMovement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_id");
+
+                    b.Property<int>("QtyChange")
+                        .HasColumnType("integer")
+                        .HasColumnName("qty_change");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("RefId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ref_id");
+
+                    b.Property<string>("RefType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("ref_type");
+
+                    b.Property<Guid>("StockLotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stock_lot_id");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("type");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stock_movements");
+
+                    b.HasIndex("CreatedById")
+                        .HasDatabaseName("ix_stock_movements_created_by_id");
+
+                    b.HasIndex("StockLotId")
+                        .HasDatabaseName("ix_stock_movements_stock_lot_id");
+
+                    b.ToTable("stock_movements", (string)null);
                 });
 
             modelBuilder.Entity("StockScribe.Api.Domain.Supplier", b =>
@@ -297,6 +613,64 @@ namespace StockScribe.Api.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("StockScribe.Api.Domain.GoodsReceipt", b =>
+                {
+                    b.HasOne("StockScribe.Api.Domain.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_goods_receipts_branches_branch_id");
+
+                    b.HasOne("StockScribe.Api.Domain.PurchaseOrder", "PurchaseOrder")
+                        .WithMany()
+                        .HasForeignKey("PurchaseOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_goods_receipts_purchase_orders_purchase_order_id");
+
+                    b.HasOne("StockScribe.Api.Domain.User", "ReceivedBy")
+                        .WithMany()
+                        .HasForeignKey("ReceivedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_goods_receipts_users_received_by_id");
+
+                    b.Navigation("Branch");
+
+                    b.Navigation("PurchaseOrder");
+
+                    b.Navigation("ReceivedBy");
+                });
+
+            modelBuilder.Entity("StockScribe.Api.Domain.GoodsReceiptLine", b =>
+                {
+                    b.HasOne("StockScribe.Api.Domain.PurchaseOrderAllocation", "Allocation")
+                        .WithMany()
+                        .HasForeignKey("AllocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_gr_lines_purchase_order_allocation_allocation_id");
+
+                    b.HasOne("StockScribe.Api.Domain.GoodsReceipt", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("GoodsReceiptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_gr_lines_goods_receipts_goods_receipt_id");
+
+                    b.HasOne("StockScribe.Api.Domain.StockLot", "StockLot")
+                        .WithMany()
+                        .HasForeignKey("StockLotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_gr_lines_stock_lots_stock_lot_id");
+
+                    b.Navigation("Allocation");
+
+                    b.Navigation("StockLot");
+                });
+
             modelBuilder.Entity("StockScribe.Api.Domain.PurchaseOrder", b =>
                 {
                     b.HasOne("StockScribe.Api.Domain.Branch", "ApprovalBranch")
@@ -325,6 +699,23 @@ namespace StockScribe.Api.Infrastructure.Persistence.Migrations
                     b.Navigation("Supplier");
                 });
 
+            modelBuilder.Entity("StockScribe.Api.Domain.PurchaseOrderAllocation", b =>
+                {
+                    b.HasOne("StockScribe.Api.Domain.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_po_allocations_branches_branch_id");
+
+                    b.HasOne("StockScribe.Api.Domain.PurchaseOrderLine", null)
+                        .WithMany("Allocations")
+                        .HasForeignKey("PoLineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_po_allocations_po_lines_po_line_id");
+                });
+
             modelBuilder.Entity("StockScribe.Api.Domain.PurchaseOrderLine", b =>
                 {
                     b.HasOne("StockScribe.Api.Domain.Product", "Product")
@@ -344,6 +735,42 @@ namespace StockScribe.Api.Infrastructure.Persistence.Migrations
                     b.Navigation("Product");
                 });
 
+            modelBuilder.Entity("StockScribe.Api.Domain.StockLot", b =>
+                {
+                    b.HasOne("StockScribe.Api.Domain.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_lots_branches_branch_id");
+
+                    b.HasOne("StockScribe.Api.Domain.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_lots_products_product_id");
+
+                    b.Navigation("Product");
+                });
+
+            modelBuilder.Entity("StockScribe.Api.Domain.StockMovement", b =>
+                {
+                    b.HasOne("StockScribe.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_movements_users_created_by_id");
+
+                    b.HasOne("StockScribe.Api.Domain.StockLot", null)
+                        .WithMany()
+                        .HasForeignKey("StockLotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_movements_stock_lots_stock_lot_id");
+                });
+
             modelBuilder.Entity("StockScribe.Api.Domain.User", b =>
                 {
                     b.HasOne("StockScribe.Api.Domain.Branch", "Branch")
@@ -355,9 +782,19 @@ namespace StockScribe.Api.Infrastructure.Persistence.Migrations
                     b.Navigation("Branch");
                 });
 
+            modelBuilder.Entity("StockScribe.Api.Domain.GoodsReceipt", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
             modelBuilder.Entity("StockScribe.Api.Domain.PurchaseOrder", b =>
                 {
                     b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("StockScribe.Api.Domain.PurchaseOrderLine", b =>
+                {
+                    b.Navigation("Allocations");
                 });
 #pragma warning restore 612, 618
         }

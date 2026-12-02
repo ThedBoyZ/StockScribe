@@ -3,13 +3,16 @@
 const auth = useAuthStore()
 const me = computed(() => auth.me!)
 
-interface NavItem { label: string; icon: string; active?: boolean; slice?: number }
+interface NavItem { label: string; icon: string; to?: string; slice?: number }
+
+const route = useRoute()
+const canReceive = computed(() => (me.value.role === 'Staff' || me.value.role === 'BranchManager') && !!me.value.branch)
 
 const nav = computed<NavItem[]>(() => [
   { label: 'ภาพรวมสต็อก', icon: 'grid_view', slice: 4 },
-  { label: 'ใบสั่งซื้อ (PO)', icon: 'shopping_bag', active: me.value.role === 'BranchManager' || me.value.role === 'Owner' },
+  { label: 'ใบสั่งซื้อ (PO)', icon: 'shopping_bag', to: me.value.role === 'BranchManager' || me.value.role === 'Owner' ? '/' : undefined, slice: 5 },
   { label: 'คลังสินค้าสด & เกษตร', icon: 'inventory_2', slice: 4 },
-  { label: 'ตรวจรับสินค้า', icon: 'verified', slice: 3 },
+  { label: 'ตรวจรับสินค้า', icon: 'verified', to: canReceive.value ? '/receiving' : undefined, slice: 3 },
   { label: 'คู่ค้า & ผู้ขาย', icon: 'storefront', slice: 5 },
   { label: 'รายงานต้นทุน & ของเสีย', icon: 'bar_chart', slice: 6 },
 ])
@@ -67,20 +70,28 @@ const shortRole = computed(() => {
         </button>
 
         <nav class="flex flex-col gap-1">
-          <a
-            v-for="item in nav"
-            :key="item.label"
-            :href="item.active ? '/' : undefined"
-            :aria-current="item.active ? 'page' : undefined"
-            :aria-disabled="!item.active"
-            :title="item.slice ? `เร็วๆ นี้ · Slice ${item.slice}` : undefined"
-            class="flex items-center gap-3 rounded px-4 py-2.5 text-title-md transition-colors"
-            :class="item.active ? 'bg-lilac-tint text-primary' : 'cursor-default text-muted hover:bg-row-hover'"
-          >
-            <AppIcon :name="item.icon" />
-            <span class="flex-1">{{ item.label }}</span>
-            <span v-if="item.slice" class="text-label-sm text-muted/70">S{{ item.slice }}</span>
-          </a>
+          <template v-for="item in nav" :key="item.label">
+            <NuxtLink
+              v-if="item.to"
+              :to="item.to"
+              :aria-current="route.path === item.to ? 'page' : undefined"
+              class="flex items-center gap-3 rounded px-4 py-2.5 text-title-md transition-colors"
+              :class="route.path === item.to ? 'bg-lilac-tint text-primary' : 'text-ink hover:bg-row-hover'"
+            >
+              <AppIcon :name="item.icon" />
+              <span class="flex-1">{{ item.label }}</span>
+            </NuxtLink>
+            <span
+              v-else
+              aria-disabled="true"
+              :title="`เร็วๆ นี้ · Slice ${item.slice}`"
+              class="flex cursor-default items-center gap-3 rounded px-4 py-2.5 text-title-md text-muted"
+            >
+              <AppIcon :name="item.icon" />
+              <span class="flex-1">{{ item.label }}</span>
+              <span class="text-label-sm text-muted/70">S{{ item.slice }}</span>
+            </span>
+          </template>
         </nav>
       </div>
 

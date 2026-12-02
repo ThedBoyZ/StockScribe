@@ -27,6 +27,8 @@ internal sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         b.Property(x => x.Sku).HasMaxLength(Product.SkuMaxLength).IsRequired();
         b.HasIndex(x => x.Sku).IsUnique();
         b.Property(x => x.Name).HasMaxLength(Product.NameMaxLength).IsRequired();
+        b.Property(x => x.Category).HasMaxLength(Product.CategoryMaxLength).HasDefaultValue(string.Empty);
+        b.Property(x => x.BaseUnit).HasMaxLength(Product.BaseUnitMaxLength).HasDefaultValue(string.Empty);
     }
 }
 
@@ -60,6 +62,7 @@ internal sealed class PurchaseOrderConfiguration : IEntityTypeConfiguration<Purc
 
         b.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.PurchaseOrderId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(x => x.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
+        b.Ignore(x => x.Allocations); // computed from Lines, not a navigation
     }
 }
 
@@ -74,6 +77,10 @@ internal sealed class PurchaseOrderLineConfiguration : IEntityTypeConfiguration<
         b.Property(x => x.UnitName).HasMaxLength(PurchaseOrderLine.UnitNameMaxLength).IsRequired();
         b.Property(x => x.UnitPrice).HasPrecision(12, 2);
         b.Property(x => x.LineTotal).HasPrecision(12, 2);
+        b.Property(x => x.UnitFactor).HasDefaultValue(1);
         b.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
+
+        b.HasMany(x => x.Allocations).WithOne().HasForeignKey(a => a.PoLineId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Allocations).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
