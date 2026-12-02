@@ -7,6 +7,9 @@ const me = computed(() => auth.me!) // the global route guard guarantees a sessi
 useHead({ title: 'หน้าแรก · StockScribe' })
 
 const isApprover = computed(() => me.value.role === 'BranchManager' || me.value.role === 'Owner')
+
+// Staff start at receiving (M02-A, Slice 3) until their home screen M00-A exists.
+if (me.value.role === 'Staff' && me.value.branch) await navigateTo('/receiving', { replace: true })
 const features = computed(() => ROLE_FEATURES[me.value.role])
 </script>
 

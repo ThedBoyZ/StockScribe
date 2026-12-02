@@ -59,6 +59,10 @@ public sealed class PurchaseOrder
     public User? ApprovedBy { get; private set; }
     public string? RejectReason { get; private set; }
 
+    /// <summary>When the PO went to the supplier; the 7-day outstanding countdown starts here (US-001 AC 8).</summary>
+    public DateTimeOffset? SentAt { get; private set; }
+    public DateTimeOffset? ClosedAt { get; private set; }
+
     /// <summary>PostgreSQL xmin; clients send it back so a stale screen gets 409 instead of overwriting.</summary>
     public uint Version { get; private set; }
 
@@ -78,15 +82,58 @@ public sealed class PurchaseOrder
         Status = PurchaseOrderStatus.Draft;
     }
 
-    public PurchaseOrderLine AddLine(Guid productId, string unitName, int qty, decimal unitPrice)
+    /// <param name="unitFactor">Base units per purchase unit, e.g. 12 กล่อง per ลัง.</param>
+    /// <param name="branchId">Branch the supplier delivers this line to (creates its allocation).</param>
+    public PurchaseOrderLine AddLine(Guid productId, string unitName, int qty, decimal unitPrice, int unitFactor = 1, Guid? branchId = null)
     {
         if (Status != PurchaseOrderStatus.Draft)
             throw DomainException.InvalidTransition("แก้รายการได้เฉพาะ PO ที่เป็นร่าง");
 
-        var line = new PurchaseOrderLine(Id, productId, unitName, qty, unitPrice);
+        var line = new PurchaseOrderLine(Id, _lines.Count + 1, productId, unitName, qty, unitPrice, unitFactor);
+        if (branchId is { } branch) line.Allocate(branch, qty);
         _lines.Add(line);
         Recalculate();
         return line;
+    }
+
+    /// <summary>Approved → Sent (US-007 AC 4). Receiving is allowed from here.</summary>
+    public void MarkSent(DateTimeOffset now)
+    {
+        if (Status != PurchaseOrderStatus.Approved)
+            throw DomainException.InvalidTransition($"PO {Number} ต้องอนุมัติก่อนส่งให้ผู้ขาย");
+        Status = PurchaseOrderStatus.Sent;
+        SentAt = now;
+    }
+
+    public IEnumerable<PurchaseOrderAllocation> Allocations => _lines.SelectMany(l => l.Allocations);
+
+    /// <summary>
+    /// Adds received quantities (purchase units) to this branch's allocations, then moves the PO to
+    /// PartiallyReceived or Closed (US-001 AC 1–4). Callers validate per-line input first; this re-checks the rules.
+    /// </summary>
+    public void Receive(Guid branchId, IReadOnlyCollection<(Guid AllocationId, int Qty)> received, DateTimeOffset now)
+    {
+        if (Status is not (PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived))
+            throw DomainException.InvalidTransition($"PO {Number} ไม่ได้อยู่ในสถานะรอรับของ");
+
+        foreach (var (allocationId, qty) in received)
+        {
+            var allocation = Allocations.SingleOrDefault(a => a.Id == allocationId)
+                ?? throw DomainException.Invalid("unknown-allocation", "ไม่พบรายการนี้ใน PO");
+            if (allocation.BranchId != branchId)
+                throw DomainException.Forbidden("forbidden", "ไม่มีสิทธิ์รับของของสาขาอื่น");
+            allocation.Receive(qty);
+        }
+
+        if (Allocations.All(a => a.Outstanding == 0))
+        {
+            Status = PurchaseOrderStatus.Closed;
+            ClosedAt = now;
+        }
+        else
+        {
+            Status = PurchaseOrderStatus.PartiallyReceived;
+        }
     }
 
     /// <summary>Draft → PendingApproval. Decides who must approve.</summary>
@@ -175,19 +222,28 @@ public sealed class PurchaseOrderLine
 {
     public const int UnitNameMaxLength = 30;
 
+    private readonly List<PurchaseOrderAllocation> _allocations = [];
+
     public Guid Id { get; private set; }
     public Guid PurchaseOrderId { get; private set; }
+    /// <summary>1, 2, 3… in the order lines were added; screens list lines in this order.</summary>
+    public int LineNo { get; private set; }
     public Guid ProductId { get; private set; }
     public Product Product { get; private set; } = null!;
     public string UnitName { get; private set; } = null!;
     public int QtyOrdered { get; private set; }
     public decimal UnitPrice { get; private set; }
     public decimal LineTotal { get; private set; }
+    /// <summary>Base units per purchase unit (12 กล่อง per ลัง). Stock is stored in base units.</summary>
+    public int UnitFactor { get; private set; } = 1;
+
+    public IReadOnlyList<PurchaseOrderAllocation> Allocations => _allocations;
 
     private PurchaseOrderLine() { } // EF Core
 
-    internal PurchaseOrderLine(Guid purchaseOrderId, Guid productId, string unitName, int qty, decimal unitPrice)
+    internal PurchaseOrderLine(Guid purchaseOrderId, int lineNo, Guid productId, string unitName, int qty, decimal unitPrice, int unitFactor)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(unitFactor, 1);
         ArgumentException.ThrowIfNullOrWhiteSpace(unitName);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(unitName.Length, UnitNameMaxLength, nameof(unitName));
         if (qty <= 0) throw DomainException.Invalid("invalid-quantity", "จำนวนต้องมากกว่า 0");
@@ -195,11 +251,46 @@ public sealed class PurchaseOrderLine
 
         Id = Guid.CreateVersion7();
         PurchaseOrderId = purchaseOrderId;
+        LineNo = lineNo;
         ProductId = productId;
         UnitName = unitName;
         QtyOrdered = qty;
         UnitPrice = unitPrice;
         LineTotal = Money.Round(qty * unitPrice);
+        UnitFactor = unitFactor;
+    }
+
+    internal void Allocate(Guid branchId, int qty) => _allocations.Add(new PurchaseOrderAllocation(Id, branchId, qty));
+}
+
+/// <summary>How much of a PO line one branch gets and has received (docs/sa/erd.md `po_allocations`).</summary>
+public sealed class PurchaseOrderAllocation
+{
+    public Guid Id { get; private set; }
+    public Guid PoLineId { get; private set; }
+    public Guid BranchId { get; private set; }
+    public int QtyOrdered { get; private set; }
+    public int QtyReceived { get; private set; }
+    public int QtyCancelled { get; private set; }
+
+    /// <summary>ยอดค้างส่ง (glossary) = ordered − received − cancelled.</summary>
+    public int Outstanding => QtyOrdered - QtyReceived - QtyCancelled;
+
+    private PurchaseOrderAllocation() { } // EF Core
+
+    internal PurchaseOrderAllocation(Guid poLineId, Guid branchId, int qty)
+    {
+        Id = Guid.CreateVersion7();
+        PoLineId = poLineId;
+        BranchId = branchId;
+        QtyOrdered = qty;
+    }
+
+    internal void Receive(int qty)
+    {
+        if (qty <= 0) throw DomainException.Invalid("invalid-quantity", "จำนวนต้องมากกว่า 0");
+        if (qty > Outstanding) throw DomainException.Invalid("over-receive", $"รับได้ไม่เกิน {Outstanding}");
+        QtyReceived += qty;
     }
 }
 
